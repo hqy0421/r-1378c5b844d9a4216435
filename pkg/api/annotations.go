@@ -35,4 +35,19 @@ const (
 
 	// PinPatchAnnotationKey will pin the patch version to check.
 	PinPatchAnnotationKey = "pin-patch.version-checker.io"
+
+	// DefaultsSuffix is appended to the regular option annotation keys on a
+	// Namespace to define a namespace wide default. For example, a Namespace
+	// annotation "pin-major.version-checker.io/defaults: 1" pins the major
+	// version for every container in the namespace that does not set its own
+	// pin-major pod annotation.
+	DefaultsSuffix = "/defaults"
+
+	// AllowTighteningAnnotationKey is set on a Namespace to declare which
+	// search option fields a container is allowed to tighten beyond the
+	// namespace defaults. The value is a comma separated list of field names
+	// (e.g. "pin-major,pin-minor,pin-patch,match-regex,use-metadata,use-sha").
+	// A container override for a field that is absent from this list is
+	// rejected and the last valid policy keeps being used.
+	AllowTighteningAnnotationKey = "allow-tightening.version-checker.io"
 )

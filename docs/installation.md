@@ -83,3 +83,70 @@ However, by passing the following flag,`-a, --test-all-containers` version-check
 - `resolve-sha-to-tags.version-checker.io/my-container`: is used to
     resolve images specified using sha256 in kubernetes manifests to valid semver
     tags. To enable this the annotation value must be set to "true".
+
+### Namespace default rules
+
+A platform team can define image comparison rules for an entire namespace by
+placing the option annotations on the `Namespace` object with a `/defaults`
+suffix instead of a container name. A namespace default applies to every
+container that has not explicitly set the corresponding option itself; pods in
+namespaces without any of these annotations keep their existing behaviour.
+
+For example, the following namespace pins the major version for every
+container it runs:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  annotations:
+    pin-major.version-checker.io/defaults: "1"
+```
+
+All of the supported options accept the `/defaults` suffix:
+`pin-major`, `pin-minor`, `pin-patch`, `use-metadata`, `use-sha`,
+`match-regex`, `override-url` and `resolve-sha-to-tags`.
+
+#### Allowing containers to tighten the rules
+
+By default a container may only inherit the namespace defaults; it cannot widen
+or replace them. A container that needs a stricter constraint is allowed to do
+so only for the fields listed in the
+`allow-tightening.version-checker.io` namespace annotation, which takes a
+comma separated list of field names:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  annotations:
+    pin-major.version-checker.io/defaults: "1"
+    # Containers may add a deeper minor/patch pin on top of the namespace
+    # major pin, but may not move to another major version.
+    allow-tightening.version-checker.io: "pin-minor,pin-patch"
+```
+
+The recognised field names are: `pin-major`, `pin-minor`, `pin-patch`,
+`match-regex`, `use-metadata`, `use-sha`, `resolve-sha-to-tags` and
+`override-url`.
+
+Tightening is strictly additive:
+
+- A pin may only be extended deeper in the major/minor/patch hierarchy and
+  existing pin values cannot be changed. Setting a patch pin still requires
+  restating the matching major and minor pin annotations, but restating the
+  exact namespace value needs no entry in `allow-tightening`.
+- A namespace `match-regex` cannot be replaced by a different regex.
+- `use-metadata` can only be turned off, never turned back on.
+- `use-sha` cannot be combined with any semver option regardless of where each
+  option originated.
+
+An invalid combination (for example an override for a field that is not
+allow-listed, or one that would widen the candidate set) is rejected together
+with the annotation that introduced it. version-checker then keeps using the
+last valid policy for that container instead of dropping the version check.
+When a namespace policy changes, every monitored pod in that namespace
+recomputes its effective options and re-runs its lookups; results cached under
+the previous query policy are never reused.

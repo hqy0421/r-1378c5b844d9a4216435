@@ -23,4 +23,9 @@ type Options struct {
 	// UseMetaData defines whether tags with '-alpha', '-debian.0' etc. is
 	// permissible.
 	UseMetaData bool `json:"use-metadata,omitempty"`
+
+	// Sources records, per option field, whether the effective value was
+	// inherited from the namespace defaults or set by a pod annotation. It is
+	// not part of the serialised options used for the search cache hash.
+	Sources map[string]OptionSource `json:"-"`
 }

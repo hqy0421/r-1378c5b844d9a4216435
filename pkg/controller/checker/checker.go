@@ -53,7 +53,7 @@ func (c *Checker) Container(ctx context.Context, log *logrus.Entry,
 
 	if opts.ResolveSHAToTags {
 
-		if len(*opts.OverrideURL) > 0 {
+		if opts.OverrideURL != nil && len(*opts.OverrideURL) > 0 {
 			imageURL = *opts.OverrideURL
 		}
 		resolvedTag, err := c.search.ResolveSHAToTag(ctx, imageURL, currentSHA)

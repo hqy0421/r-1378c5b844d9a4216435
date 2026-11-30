@@ -137,7 +137,7 @@ func TestBuild(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			options, err := New(test.annotations).Options(test.containerName)
+			options, err := New(test.annotations, nil).Options(test.containerName)
 
 			if len(test.expErr) > 0 {
 				assert.Error(t, err)
@@ -239,7 +239,7 @@ func TestIsEnabled(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			enabled := New(test.annotations).IsEnabled(test.defaultAll, test.containerName)
+			enabled := New(test.annotations, nil).IsEnabled(test.defaultAll, test.containerName)
 			if !reflect.DeepEqual(enabled, test.expEnabled) {
 				t.Errorf("%s: unexpected enabled %v exp=%v got=%v",
 					test.containerName, test.annotations, test.expEnabled, enabled)

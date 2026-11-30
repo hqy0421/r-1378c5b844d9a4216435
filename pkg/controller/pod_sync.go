@@ -8,8 +8,11 @@ import (
 
 	"github.com/sirupsen/logrus"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/jetstack/version-checker/pkg/api"
+	"github.com/jetstack/version-checker/pkg/controller/namespacepolicy"
 	"github.com/jetstack/version-checker/pkg/controller/options"
 	versionerrors "github.com/jetstack/version-checker/pkg/version/errors"
 )
@@ -18,7 +21,19 @@ import (
 func (c *PodReconciler) sync(ctx context.Context, pod *corev1.Pod) error {
 	log := c.Log.WithFields(logrus.Fields{"name": pod.Name, "namespace": pod.Namespace})
 
-	builder := options.New(pod.Annotations)
+	var policy *namespacepolicy.Policy
+	if c.PolicyStore != nil {
+		var err error
+		policy, err = c.resolveNamespacePolicy(ctx, pod.Namespace, log)
+		if err != nil {
+			// An invalid namespace policy is reported but does not block the pod:
+			// the store keeps the last valid policy and containers fall back to
+			// their annotations or the previous effective options.
+			log.Error(err)
+		}
+	}
+
+	builder := options.New(pod.Annotations, policy)
 
 	var errs []string
 	for _, container := range pod.Spec.InitContainers {
@@ -40,6 +55,35 @@ func (c *PodReconciler) sync(ctx context.Context, pod *corev1.Pod) error {
 	return nil
 }
 
+// resolveNamespacePolicy fetches the Namespace object, parses its policy
+// annotations and keeps the resulting policy in the store. Parse errors are
+// returned while the previously stored policy remains in force; a missing
+// namespace simply yields no policy.
+func (c *PodReconciler) resolveNamespacePolicy(ctx context.Context, namespace string, log *logrus.Entry) (*namespacepolicy.Policy, error) {
+	ns := &corev1.Namespace{}
+	err := c.Get(ctx, k8stypes.NamespacedName{Name: namespace}, ns)
+	if apierrors.IsNotFound(err) {
+		c.PolicyStore.SetNamespacePolicy(namespace, nil)
+		return nil, nil
+	}
+	if err != nil {
+		// On a transient API error, reuse whatever policy we already hold.
+		log.WithError(err).Warn("failed to fetch namespace, reusing cached policy")
+		return c.PolicyStore.GetNamespacePolicy(namespace), nil
+	}
+
+	policy, parseErr := namespacepolicy.Parse(ns.Annotations)
+	if parseErr != nil {
+		// Keep the last valid namespace policy and surface the bad source.
+		log.WithError(parseErr).Errorf("invalid namespace policy on %q, keeping the last valid policy", namespace)
+		return c.PolicyStore.GetNamespacePolicy(namespace),
+			fmt.Errorf("namespace %q policy invalid: %w", namespace, parseErr)
+	}
+
+	c.PolicyStore.SetNamespacePolicy(namespace, policy)
+	return policy, nil
+}
+
 // syncContainer will enqueue a given container to check the version.
 func (c *PodReconciler) syncContainer(ctx context.Context,
 	log *logrus.Entry,
@@ -56,8 +100,23 @@ func (c *PodReconciler) syncContainer(ctx context.Context,
 
 	opts, err := builder.Options(container.Name)
 	if err != nil {
-		return fmt.Errorf("failed to build options from annotations for %q: %s",
-			container.Name, err)
+		// The invalid combination names its source (pod annotation or
+		// namespace default). Fall back to the last valid policy for this
+		// container instead of dropping the version check.
+		var lastValid *api.Options
+		if c.PolicyStore != nil {
+			lastValid = c.PolicyStore.LastValidOptions(podNamespacedName(pod), container.Name, containerType)
+		}
+		if lastValid == nil {
+			return fmt.Errorf("failed to build options from annotations for %q: %s",
+				container.Name, err)
+		}
+		log.WithError(err).Errorf(
+			"invalid options for container %q, continuing with the last valid policy",
+			container.Name)
+		opts = lastValid
+	} else if c.PolicyStore != nil {
+		c.PolicyStore.CommitValidOptions(podNamespacedName(pod), container.Name, containerType, opts)
 	}
 
 	log = log.WithField("container", container.Name)
@@ -129,4 +188,8 @@ func (c *PodReconciler) checkContainer(ctx context.Context, log *logrus.Entry,
 	}
 
 	return nil
+}
+
+func podNamespacedName(pod *corev1.Pod) k8stypes.NamespacedName {
+	return k8stypes.NamespacedName{Namespace: pod.Namespace, Name: pod.Name}
 }

@@ -13,8 +13,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/jetstack/version-checker/pkg/api"
 	"github.com/jetstack/version-checker/pkg/client"
@@ -93,7 +93,7 @@ func TestController_SyncContainer(t *testing.T) {
 
 	builder := options.New(map[string]string{
 		"version-checker.jetstack.io/enabled": "true",
-	})
+	}, nil)
 
 	err := controller.syncContainer(context.Background(), log, builder, pod, container, "container")
 	assert.NoError(t, err)
@@ -155,7 +155,7 @@ func TestController_SyncContainer_NoVersionFound(t *testing.T) {
 	container := &corev1.Container{Name: "main-container"}
 	builder := options.New(map[string]string{
 		"version-checker.jetstack.io/enabled": "true",
-	})
+	}, nil)
 
 	err := controller.syncContainer(context.Background(), log, builder, pod, container, "container")
 	assert.NoError(t, err) // We expect no error because IsNoVersionFound is handled gracefully
@@ -197,7 +197,7 @@ func TestController_SyncContainer_NoVersionFoundReportsFailureMetric(t *testing.
 
 	builder := options.New(map[string]string{
 		"version-checker.jetstack.io/enabled": "true",
-	})
+	}, nil)
 
 	err := controller.syncContainer(
 		context.Background(),
